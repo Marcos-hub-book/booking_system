@@ -82,7 +82,6 @@ class Service(db.Model):
     name = db.Column(db.String(150), nullable=False)
     duration = db.Column(db.Integer, nullable=False)
     price = db.Column(db.Float, nullable=False)
-    photo = db.Column(db.String(256), nullable=True)
     admin_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     admin = db.relationship('User', backref='services')
     professionals = db.relationship('Professional', secondary=service_professional, backref='services')

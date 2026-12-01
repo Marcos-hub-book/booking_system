@@ -1537,7 +1537,7 @@ def dashboard_cliente_history(customer_id):
                            appointments=appointments, total_spent=total_spent,
                            last_appointment=last_appointment)
 
-# Rota para cancelar agendamento pelo dashboard
+# Rota para cancelar agendamento pelo dashboard (mantida após dashboard)
 @main.route('/dashboard/cancelar_agendamento/<int:agendamento_id>', methods=['POST'])
 @login_required
 def dashboard_cancelar_agendamento(agendamento_id):
@@ -1710,7 +1710,7 @@ def dashboard_available_times():
     schedules = ProfessionalSchedule.query.filter_by(professional_id=professional.id, weekday=weekday).all()
     # Se plano BASIC e location_id, busca janelas do local
     loc_schedules = []
-    if is_basic(admin_user) and location_id:
+    if is_basic(current_user) and location_id:
         # inclui janelas regulares do weekday e também eventos com data única para a data selecionada
         loc_schedules = LocationSchedule.query.filter(
             LocationSchedule.location_id == location_id,
@@ -1742,7 +1742,7 @@ def dashboard_available_times():
                 if current < be and (current + timedelta(minutes=duration)) > bs:
                     in_break = True
             # Verifica se slot está disponível
-            if not in_break and _is_slot_available(professional, current, duration, admin, location_id):
+            if not in_break and _is_slot_available(professional, current, duration, current_user, location_id):
                 slots.append(current.strftime('%H:%M'))
             current += timedelta(minutes=slot_step)
     return jsonify({'ok': True, 'slots': slots})
@@ -1768,11 +1768,7 @@ def dashboard_services_for():
             q = q.join(service_professional, Service.id == service_professional.c.service_id) \
                  .filter(service_professional.c.professional_id == professional_id)
     services = q.order_by(Service.name.asc()).all()
-    return jsonify({'ok': True, 'services': [{'id': s.id, 'name': s.name, 'duration': s.duration, 'price': str(s.price), 'photo': (
-                    s.photo if s.photo and str(s.photo).startswith(('http://', 'https://'))
-                    else url_for('static', filename=str(s.photo).replace('\\', '/').lstrip('/').removeprefix('static/')) if s.photo
-                    else None
-                )} for s in services]})
+    return jsonify({'ok': True, 'services': [{'id': s.id, 'name': s.name, 'duration': s.duration} for s in services]})
 
 @main.route('/logout', methods=['POST'])
 @login_required
@@ -1924,25 +1920,6 @@ def edit_service(service_id):
         service.name = name
         service.duration = duration
         service.price = price
-        # Atualizar foto do serviço
-        photo = request.files.get('photo')
-        if photo and photo.filename:
-            try:
-                result = cloudinary.uploader.upload(
-                    photo,
-                    folder="service_photos",
-                    public_id=f"service_{current_user.id}_{service.id}",
-                    overwrite=True,
-                    transformation=[
-                        {"width": 240, "height": 240, "crop": "fill", "gravity": "auto"},
-                        {"quality": "auto:good"},
-                        {"fetch_format": "auto"}
-                    ]
-                )
-                service.photo = result['secure_url']
-            except Exception as e:
-                current_app.logger.exception('Falha ao salvar foto do serviço: %s', e)
-                flash('Não foi possível salvar a foto do serviço.', 'danger')
         # Atualizar profissionais
         pro_ids = request.form.getlist('professional_ids')
         service.professionals = Professional.query.filter(Professional.id.in_(pro_ids), Professional.admin_id==current_user.id).all() if pro_ids else []
@@ -2167,25 +2144,6 @@ def add_service():
         service.locations = Location.query.filter(Location.id.in_(loc_ids), Location.admin_id==current_user.id).all() if loc_ids else []
         db.session.add(service)
         db.session.commit()
-        photo = request.files.get('photo')
-        if photo and photo.filename:
-            try:
-                result = cloudinary.uploader.upload(
-                    photo,
-                    folder="service_photos",
-                    public_id=f"service_{current_user.id}_{service.id}",
-                    overwrite=True,
-                    transformation=[
-                        {"width": 240, "height": 240, "crop": "fill", "gravity": "auto"},
-                        {"quality": "auto:good"},
-                        {"fetch_format": "auto"}
-                    ]
-                )
-                service.photo = result['secure_url']
-                db.session.commit()
-            except Exception as e:
-                current_app.logger.exception('Falha ao salvar foto do serviço: %s', e)
-                flash('Não foi possível salvar a foto do serviço.', 'danger')
         flash('Serviço adicionado com sucesso.', 'success')
         return redirect(url_for('main.services_list'))
     return render_template('add_service.html', professionals=pros, locations=locs)
@@ -2621,12 +2579,9 @@ def cliente_data(salao_slug):
     period = request.args.get('period')
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first_or_404()
     prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first_or_404()
-    if not service or not prof:
-        return redirect(url_for('main.cliente_profissional', salao_slug=salao_slug, service_id=service_id, location_id=location_id))
-    
-    start_h, end_h = _period_range(period or 'dia')
-    days = []
+    start_h, end_h = _period_range(period)
     today = datetime.today().date()
+    days = []
     for i in range(0, 30):
         d = today + timedelta(days=i)
         cur = datetime.combine(d, datetime.strptime(f"{start_h:02d}:00", '%H:%M').time())
@@ -2701,11 +2656,7 @@ def cliente_horario(salao_slug):
     slots = []
     cur = datetime.combine(d, datetime.strptime(f"{start_h:02d}:00", '%H:%M').time())
     end_dt = datetime.combine(d, datetime.strptime(f"{end_h:02d}:00", '%H:%M').time())
-
     while cur + timedelta(minutes=service.duration) <= end_dt:
-        if d == now.date() and cur < now_with_buffer:
-            cur += timedelta(minutes=15)
-            continue
         if _is_slot_available(prof, cur, service.duration, admin, location_id):
             slots.append(cur.strftime('%H:%M'))
         cur += timedelta(minutes=15)
@@ -2834,20 +2785,7 @@ def api_get_services(salao_slug):
         q = q.join(Service.locations).filter(Location.id == location_id)
     services = q.order_by(Service.name.asc()).all()
     return jsonify({
-        'services': [
-            {
-                'id': s.id,
-                'name': s.name,
-                'duration': s.duration,
-                'price': str(s.price),
-                'photo': (
-                    s.photo if s.photo and str(s.photo).startswith(('http://', 'https://'))
-                    else url_for('static', filename=str(s.photo).replace('\\', '/').lstrip('/').removeprefix('static/')) if s.photo
-                    else None
-                )
-            }
-            for s in services
-        ]
+        'services': [{'id': s.id, 'name': s.name, 'duration': s.duration, 'price': str(s.price)} for s in services]
     })
 
 
@@ -2880,8 +2818,8 @@ def api_get_dates(salao_slug):
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first()
     prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first()
     if not service or not prof:
-        return redirect(url_for('main.cliente_profissional', salao_slug=salao_slug, service_id=service_id, location_id=location_id))
-    
+        return jsonify({'dates': []})
+
     start_h, end_h = _period_range(period or 'dia')
     days = []
     today = datetime.today().date()
@@ -2961,8 +2899,8 @@ def api_confirm_appointment(salao_slug):
     date_str = data.get('date')
     horario = data.get('horario')
     
-    service = Service.query.filter_by(id=service_id, admin_id=admin.id).first_or_404()
-    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first_or_404()
+    service = Service.query.filter_by(id=service_id, admin_id=admin.id).first()
+    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first()
     if not service or not professional:
         return jsonify({'error': 'Invalid data'}), 400
     
