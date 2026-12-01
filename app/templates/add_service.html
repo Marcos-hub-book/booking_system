@@ -27,6 +27,23 @@
   .single-prof-card{padding:12px 14px;border:1px solid #e3e7eb;border-radius:10px;background:#f9fafb}
   .single-prof-card .name{font-weight:600;font-size:0.9rem;color:#232323}
   .single-prof-card .sub{font-size:0.82rem;color:#9ca3af;margin-top:2px}
+
+  /* Estilos para o upload de foto do serviço */
+  .service-photo-row{display:flex;align-items:center;gap:12px}
+  .service-photo-preview{position:relative;width:62px;height:62px;border-radius:14px;background:#f3f4f6;border:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+  .service-photo-preview img{width:100%;height:100%;object-fit:cover;display:none}
+  .service-photo-preview.empty .placeholder{display:flex}
+  .service-photo-preview .placeholder{display:none;align-items:center;justify-content:center;width:100%;height:100%;color:#9ca3af}
+  .service-photo-edit{position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;border:2px solid #fff;border-radius:8px;background:#232323;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,23,42,.12)}
+
+  /* Estilos novos para o seletor de foto do serviço */
+  .service-photo-row{display:flex;align-items:center;gap:12px}
+  .service-photo-preview{position:relative;width:100%;height:180px;border-radius:14px;background:#f3f4f6;border:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+  .service-photo-preview.empty{border-style:dashed}
+  .service-photo-preview img{width:100%;height:100%;object-fit:cover;display:none}
+  .service-photo-preview.empty .placeholder{display:flex}
+  .service-photo-preview .placeholder{display:none;align-items:center;justify-content:center;width:100%;height:100%;color:#9ca3af}
+  .service-photo-edit{position:absolute;right:8px;bottom:8px;width:32px;height:32px;border:2px solid #fff;border-radius:8px;background:#232323;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,23,42,.12)}
 </style>
 
 <div style="width:100%;max-width:520px;margin:0 auto;padding:0 12px;display:flex;flex-direction:column;gap:16px;">
@@ -39,7 +56,7 @@
     <h2 style="font-weight:600;font-size:1.15rem;margin:0;color:#232323;">Novo serviço</h2>
   </div>
 
-  <form method="POST" style="display:flex;flex-direction:column;gap:16px;">
+  <form method="POST" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:16px;">
 
     <!-- Nome do serviço -->
     <div>
@@ -110,6 +127,27 @@
     </div>
     {% endif %}
 
+    <!-- Foto do serviço -->
+    <div>
+      <label class="field-label">Foto do serviço <span style="color:#9ca3af;font-weight:400;">(opcional)</span></label>
+      <label class="service-photo-row" for="service-photo-input" style="cursor:pointer;">
+        <span id="service-photo-preview" class="service-photo-preview empty">
+          <span class="placeholder">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z"/><path d="M6 6h.008v.008H6V6Z"/></svg>
+          </span>
+          <img id="service-photo-image" alt="Prévia da foto do serviço">
+          <span class="service-photo-edit">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </span>
+        </span>
+        <span>
+          <span style="display:block;font-size:0.88rem;font-weight:600;color:#374151;">Adicionar foto</span>
+          <span class="hint" style="display:block;">JPG, PNG ou WebP</span>
+        </span>
+      </label>
+      <input type="file" id="service-photo-input" name="photo" accept="image/jpeg,image/png,image/webp" style="display:none">
+    </div>
+
     <!-- Rodapé fixo -->
     <div style="position:sticky;bottom:0;background:#f7f7f8;padding:12px 0;display:flex;gap:10px;justify-content:flex-end;border-top:1px solid #f0f2f4;margin-top:4px;">
       <a href="{{ url_for('main.services_list') }}" class="btn-cancel">Cancelar</a>
@@ -125,6 +163,19 @@
     if(input.checked){ chip.classList.add('checked'); }
     else { chip.classList.remove('checked'); }
   }
+
+  function previewServicePhoto(input) {
+    if (!input.files || !input.files[0]) return;
+    const preview = document.getElementById('service-photo-preview');
+    const image = document.getElementById('service-photo-image');
+    image.src = URL.createObjectURL(input.files[0]);
+    image.style.display = 'block';
+    preview.classList.remove('empty');
+  }
+
+  document.getElementById('service-photo-input').addEventListener('change', function () {
+    previewServicePhoto(this);
+  });
 </script>
 
 {% endblock %}
