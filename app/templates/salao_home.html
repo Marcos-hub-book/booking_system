@@ -1244,7 +1244,7 @@
       }
       servicesContainer.innerHTML = data.services.map((service) => `
         <button type="button" class="wizard-option-btn listing-card" data-service-id="${service.id}" data-service-name="${service.name}">
-          <div class="listing-media">✦</div>
+          <div class="listing-media">${service.photo ? `<img src="${service.photo}" alt="${service.name}" style="width:100%;height:100%;object-fit:cover;border-radius:15px;display:block;">` : '✦'}</div>
           <div class="listing-copy">
             <span class="listing-title">${service.name}</span>
             <span class="listing-meta">${service.duration} min</span>

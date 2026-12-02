@@ -1768,7 +1768,12 @@ def dashboard_services_for():
             q = q.join(service_professional, Service.id == service_professional.c.service_id) \
                  .filter(service_professional.c.professional_id == professional_id)
     services = q.order_by(Service.name.asc()).all()
-    return jsonify({'ok': True, 'services': [{'id': s.id, 'name': s.name, 'duration': s.duration} for s in services]})
+    return jsonify({'ok': True, 'services': [{
+        'id': s.id,
+        'name': s.name,
+        'duration': s.duration,
+        'photo': s.photo if s.photo and str(s.photo).startswith(('http://', 'https://')) else (url_for('static', filename=str(s.photo).replace('\\', '/').lstrip('/').removeprefix('static/')) if s.photo else None)
+    } for s in services]})
 
 @main.route('/logout', methods=['POST'])
 @login_required
@@ -1920,6 +1925,24 @@ def edit_service(service_id):
         service.name = name
         service.duration = duration
         service.price = price
+        photo = request.files.get('photo')
+        if photo and photo.filename:
+            try:
+                result = cloudinary.uploader.upload(
+                    photo,
+                    folder="service_photos",
+                    public_id=f"service_{current_user.id}_{service.id}",
+                    overwrite=True,
+                    transformation=[
+                        {"width": 240, "height": 240, "crop": "fill", "gravity": "auto"},
+                        {"quality": "auto:good"},
+                        {"fetch_format": "auto"}
+                    ]
+                )
+                service.photo = result['secure_url']
+            except Exception as e:
+                current_app.logger.exception('Falha ao salvar foto do serviço: %s', e)
+                flash('Não foi possível salvar a foto do serviço.', 'danger')
         # Atualizar profissionais
         pro_ids = request.form.getlist('professional_ids')
         service.professionals = Professional.query.filter(Professional.id.in_(pro_ids), Professional.admin_id==current_user.id).all() if pro_ids else []
@@ -2144,6 +2167,25 @@ def add_service():
         service.locations = Location.query.filter(Location.id.in_(loc_ids), Location.admin_id==current_user.id).all() if loc_ids else []
         db.session.add(service)
         db.session.commit()
+        photo = request.files.get('photo')
+        if photo and photo.filename:
+            try:
+                result = cloudinary.uploader.upload(
+                    photo,
+                    folder="service_photos",
+                    public_id=f"service_{current_user.id}_{service.id}",
+                    overwrite=True,
+                    transformation=[
+                        {"width": 240, "height": 240, "crop": "fill", "gravity": "auto"},
+                        {"quality": "auto:good"},
+                        {"fetch_format": "auto"}
+                    ]
+                )
+                service.photo = result['secure_url']
+                db.session.commit()
+            except Exception as e:
+                current_app.logger.exception('Falha ao salvar foto do serviço: %s', e)
+                flash('Não foi possível salvar a foto do serviço.', 'danger')
         flash('Serviço adicionado com sucesso.', 'success')
         return redirect(url_for('main.services_list'))
     return render_template('add_service.html', professionals=pros, locations=locs)
@@ -2816,7 +2858,13 @@ def api_get_services(salao_slug):
         q = q.join(Service.locations).filter(Location.id == location_id)
     services = q.order_by(Service.name.asc()).all()
     return jsonify({
-        'services': [{'id': s.id, 'name': s.name, 'duration': s.duration, 'price': str(s.price)} for s in services]
+        'services': [{
+            'id': s.id,
+            'name': s.name,
+            'duration': s.duration,
+            'price': str(s.price),
+            'photo': s.photo if s.photo and str(s.photo).startswith(('http://', 'https://')) else (url_for('static', filename=str(s.photo).replace('\\', '/').lstrip('/').removeprefix('static/')) if s.photo else None)
+        } for s in services]
     })
 
 
