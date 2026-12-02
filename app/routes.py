@@ -2330,37 +2330,68 @@ def edit_professional(professional_id):
         prof.name = name
         # Atualiza horários
         workdays = set(int(x) for x in request.form.getlist('workdays'))
+
+        def parse_work_time(value):
+            value = (value or '').strip()
+            if not value:
+                return None
+            for time_format in ('%H:%M', '%H:%M:%S'):
+                try:
+                    return datetime.strptime(value, time_format).time()
+                except ValueError:
+                    pass
+            raise ValueError('invalid_time')
+
+        parsed_schedules = {}
+        dias = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
+        for weekday in workdays:
+            start_val = (request.form.get(f'start_{weekday}') or '').strip()
+            end_val = (request.form.get(f'end_{weekday}') or '').strip()
+            bstart_val = (request.form.get(f'break_start_{weekday}') or '').strip()
+            bend_val = (request.form.get(f'break_end_{weekday}') or '').strip()
+            if not (start_val and end_val):
+                flash(f'Informe início e fim para {dias[weekday]}.', 'danger')
+                return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+            try:
+                start_time = parse_work_time(start_val)
+                end_time = parse_work_time(end_val)
+                break_start = parse_work_time(bstart_val)
+                break_end = parse_work_time(bend_val)
+            except ValueError:
+                flash(f'Horário inválido em {dias[weekday]}.', 'danger')
+                return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+            if end_time <= start_time:
+                flash(f'O fim deve ser depois do início em {dias[weekday]}.', 'danger')
+                return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+            if (break_start is None) != (break_end is None):
+                flash(f'Informe o início e o fim do intervalo em {dias[weekday]}.', 'danger')
+                return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+            if break_start is not None:
+                if break_end <= break_start:
+                    flash(f'O fim do intervalo deve ser depois do início em {dias[weekday]}.', 'danger')
+                    return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+                if break_start < start_time or break_end > end_time:
+                    flash(f'O intervalo deve estar dentro do horário de trabalho em {dias[weekday]}.', 'danger')
+                    return render_template('edit_professional.html', professional=prof, dias=['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], horarios=horarios)
+            parsed_schedules[weekday] = (start_time, end_time, break_start, break_end)
+
         # Remove dias que não estão selecionados
         for wd, sch in list(horarios.items()):
             if wd not in workdays:
                 db.session.delete(sch)
                 horarios.pop(wd, None)
         # Cria/atualiza selecionados
-        for i in workdays:
-            start_val = (request.form.get(f'start_{i}') or '').strip()
-            end_val = (request.form.get(f'end_{i}') or '').strip()
-            bstart_val = (request.form.get(f'break_start_{i}') or '').strip()
-            bend_val = (request.form.get(f'break_end_{i}') or '').strip()
-            if not (start_val and end_val):
-                # Se dia marcado sem horas, ignora
-                continue
-            try:
-                st = datetime.strptime(start_val, '%H:%M').time()
-                en = datetime.strptime(end_val, '%H:%M').time()
-                bs = datetime.strptime(bstart_val, '%H:%M').time() if bstart_val else None
-                be = datetime.strptime(bend_val, '%H:%M').time() if bend_val else None
-            except Exception:
-                continue
+        for i, (start_time, end_time, break_start, break_end) in parsed_schedules.items():
             sch = horarios.get(i)
             if not sch:
-                sch = ProfessionalSchedule(professional_id=prof.id, weekday=i, start_time=st, end_time=en, break_start=bs, break_end=be)
+                sch = ProfessionalSchedule(professional_id=prof.id, weekday=i, start_time=start_time, end_time=end_time, break_start=break_start, break_end=break_end)
                 db.session.add(sch)
                 horarios[i] = sch
             else:
-                sch.start_time = st
-                sch.end_time = en
-                sch.break_start = bs
-                sch.break_end = be
+                sch.start_time = start_time
+                sch.end_time = end_time
+                sch.break_start = break_start
+                sch.break_end = break_end
         db.session.commit()
         flash('Profissional atualizado com sucesso.', 'success')
         return redirect(url_for('main.professionals_list'))
