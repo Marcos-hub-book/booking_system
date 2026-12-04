@@ -2191,9 +2191,7 @@ def add_service():
     return render_template('add_service.html', professionals=pros, locations=locs)
 
 PLAN_PRICES = {
-    'basic': Decimal('19.90'),
-    'pro': Decimal('29.90'),
-    'advanced': Decimal('49.90'),
+    'pro': Decimal('19.90'),
 }
 
 def _mp_access_token() -> str:
@@ -2312,7 +2310,7 @@ def _mp_cancel_preapproval(preapproval_id: str) -> dict:
 @login_required
 def subscriptions_create():
     try:
-        plan_key = request.form.get('plan') or (current_user.plan if current_user.plan in PLAN_PRICES else 'basic')
+        plan_key = request.form.get('plan') or (current_user.plan if current_user.plan in PLAN_PRICES else 'pro')
         if plan_key not in PLAN_PRICES:
             flash('Plano inválido.', 'error')
             return redirect(url_for('main.billing'))

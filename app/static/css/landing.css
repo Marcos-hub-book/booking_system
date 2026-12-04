@@ -560,6 +560,8 @@ button {
 
 .planos .planos-container {
   align-items: stretch;
+  grid-template-columns: minmax(0, 460px);
+  justify-content: center;
 }
 
 .plano {

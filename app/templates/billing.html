@@ -38,8 +38,8 @@
   <div style="display:flex;gap:10px;">
     <a href="{{ url_for('main.planos') }}" style="flex:1;text-align:center;background:#232323;color:#fff;border:none;border-radius:10px;padding:12px 0;text-decoration:none;">Alterar plano</a>
     <form method="post" action="{{ url_for('main.subscriptions_create') }}" style="flex:1;">
-      <input type="hidden" name="plan" value="{{ current_user.plan }}">
-      <button type="submit" style="width:100%;background:#fff;color:#232323;border:1px solid #e3e7eb;border-radius:10px;padding:12px 0;">Assinar</button>
+      <input type="hidden" name="plan" value="pro">
+      <button type="submit" style="width:100%;background:#fff;color:#232323;border:1px solid #e3e7eb;border-radius:10px;padding:12px 0;">Assinar PRO — R$ 19,90/mês</button>
     </form>
   </div>
   <div style="display:flex;gap:10px;margin-top:10px;">
