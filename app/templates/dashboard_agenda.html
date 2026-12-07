@@ -27,6 +27,13 @@
   </div>
   {% endif %}
 
+  {% if (current_user.plan or 'free')|lower == 'free' and current_user.subscription_status == 'free' %}
+  <div style="width:100%;margin-bottom:12px;padding:12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;color:#1e3a8a;">
+    Agendamentos criados neste mês: <strong>{{ monthly_booking_count }}/{{ monthly_booking_limit }}</strong>
+    <a href="{{ url_for('main.planos') }}" style="margin-left:8px;color:#1d4ed8;font-weight:700;">Conheça o PRO</a>
+  </div>
+  {% endif %}
+
   <div style="width:100%;display:flex;align-items:center;gap:10px;overflow-x:auto;margin-bottom:12px;">
     {% for i in [-3,-2,-1,0,1,2,3] %}
       {% set d = data + timedelta(days=i) %}
@@ -335,6 +342,7 @@
       </a>
       {% endif %}
 
+      {% if (current_user.plan or 'free')|lower != 'free' %}
       <a href="{{ url_for('main.dashboard_relatorios') }}" class="drawer-item">
         <div class="drawer-icon">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
@@ -343,6 +351,7 @@
         </div>
         Relatórios
       </a>
+      {% endif %}
 
       <a id="btn-install-app" class="drawer-item" style="display:flex;">
         <div class="drawer-icon">

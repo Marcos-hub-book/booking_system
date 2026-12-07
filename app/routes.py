@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload
 from decimal import Decimal
 from .whatsapp_service import (
     cancel_pending_whatsapp_reminders,
+    cancel_pending_whatsapp_messages_for_admin,
     enqueue_whatsapp_reminders_for_appointment,
     process_whatsapp_queue,
     schedule_cancelation_message,
@@ -281,7 +282,7 @@ def dashboard_add_event():
     if not (professional_id and date_str and time_str and duracao):
         flash('Preencha profissional, data, hora e duração.', 'danger')
         return redirect(url_for('main.dashboard'))
-    prof = Professional.query.filter_by(id=professional_id, admin_id=current_user.id).first()
+    prof = Professional.query.filter_by(id=professional_id, admin_id=current_user.id, is_active=True).first()
     if not prof:
         flash('Profissional inválido.', 'danger')
         return redirect(url_for('main.dashboard'))
@@ -332,6 +333,22 @@ def dashboard_add_appointment():
     if not (customer_name and professional_id and appointment_time):
         flash('Preencha nome do cliente, profissional e horário.', 'danger')
         return redirect(url_for('main.dashboard'))
+    professional = Professional.query.filter_by(
+        id=professional_id,
+        admin_id=current_user.id,
+        is_active=True,
+    ).first()
+    if not professional:
+        flash('Profissional inválido ou inativo.', 'danger')
+        return redirect(url_for('main.dashboard'))
+    if is_free(current_user) and _monthly_booking_count(current_user.id) >= FREE_MONTHLY_BOOKING_LIMIT:
+        flash('Este salão atingiu o limite mensal de 30 agendamentos do plano Free.', 'warning')
+        return redirect(url_for('main.dashboard'))
+    try:
+        appt_time = datetime.strptime(appointment_time, '%Y-%m-%d %H:%M')
+    except Exception:
+        flash('Data/hora do agendamento inválida.', 'danger')
+        return redirect(url_for('main.dashboard'))
 
     # Busca ou cria cliente (se telefone informado, busca por telefone; senão, busca por nome)
     customer = None
@@ -347,16 +364,11 @@ def dashboard_add_appointment():
         customer = Customer(name=customer_name, phone=customer_phone, email=customer_email, birthdate=birthdate)
         customer.admins.append(current_user)
         db.session.add(customer)
-        db.session.commit()
     elif current_user not in customer.admins:
         customer.admins.append(current_user)
-        db.session.commit()
 
-    # Cria agendamento
-    try:
-        appt_time = datetime.strptime(appointment_time, '%Y-%m-%d %H:%M')
-    except Exception:
-        flash('Data/hora do agendamento inválida.', 'danger')
+    if not _reserve_free_booking_slot(current_user):
+        flash('Este salão atingiu o limite mensal de 30 agendamentos do plano Free.', 'warning')
         return redirect(url_for('main.dashboard'))
 
     appointment = Appointment(
@@ -575,11 +587,25 @@ def is_advanced(user: User) -> bool:
 def _is_account_in_good_standing(user: User) -> bool:
     """Conta apta para uso/link público: ativa ou em trial não expirado."""
     status = (user.subscription_status or '').lower()
+    if status == 'free' and _plan(user) == 'free':
+        return True
     if status == 'active':
+        if user.current_period_end_at and user.current_period_end_at < datetime.utcnow():
+            _activate_free_plan(user)
+            db.session.commit()
+            return True
         return True
     if status == 'trial':
         if user.trial_ends_at:
-            return user.trial_ends_at.date() >= datetime.today().date()
+            if user.trial_ends_at.date() < datetime.today().date():
+                _activate_free_plan(user)
+                db.session.commit()
+                return True
+            return True
+        return True
+    if status in ('canceled', 'cancelled', 'expired'):
+        _activate_free_plan(user)
+        db.session.commit()
         return True
     return False
 
@@ -603,6 +629,69 @@ def _plan(user: User) -> str:
 
 def is_free(user: User) -> bool:
     return _plan(user) == 'free'
+
+FREE_MONTHLY_BOOKING_LIMIT = 30
+
+def _professional_limit(user: User):
+    return {
+        'free': 1,
+        'basic': 1,
+        'pro': 2,
+        'advanced': 5,
+        'avancado': 5,
+    }.get(_plan(user))
+
+def _month_utc_bounds(now=None):
+    local_tz = pytz.timezone('America/Sao_Paulo')
+    if now is None:
+        local_now = datetime.now(local_tz)
+    elif now.tzinfo is None:
+        local_now = local_tz.localize(now)
+    else:
+        local_now = now.astimezone(local_tz)
+    start_local = local_tz.localize(datetime(local_now.year, local_now.month, 1))
+    if local_now.month == 12:
+        end_local = local_tz.localize(datetime(local_now.year + 1, 1, 1))
+    else:
+        end_local = local_tz.localize(datetime(local_now.year, local_now.month + 1, 1))
+    start_utc = start_local.astimezone(pytz.UTC).replace(tzinfo=None)
+    end_utc = end_local.astimezone(pytz.UTC).replace(tzinfo=None)
+    return start_utc, end_utc
+
+def _monthly_booking_count(admin_id, now=None):
+    start_utc, end_utc = _month_utc_bounds(now)
+    return db.session.query(func.count(Appointment.id)).join(Professional).filter(
+        Professional.admin_id == admin_id,
+        Appointment.customer_id.isnot(None),
+        Appointment.created_at >= start_utc,
+        Appointment.created_at < end_utc,
+    ).scalar() or 0
+
+def _reserve_free_booking_slot(admin):
+    locked_admin = User.query.filter_by(id=admin.id).populate_existing().with_for_update().first()
+    if not locked_admin:
+        db.session.rollback()
+        return False
+    if not is_free(locked_admin):
+        return True
+    if _monthly_booking_count(admin.id) >= FREE_MONTHLY_BOOKING_LIMIT:
+        db.session.rollback()
+        return False
+    return True
+
+def _activate_free_plan(user, preferred_professional_id=None):
+    User.query.filter_by(id=user.id).populate_existing().with_for_update().first()
+    professionals = Professional.query.filter_by(admin_id=user.id).order_by(Professional.id.asc()).all()
+    active_professionals = [professional for professional in professionals if professional.is_active]
+    keep_id = preferred_professional_id
+    if keep_id is None:
+        keep_id = (active_professionals or professionals)[0].id if (active_professionals or professionals) else None
+    for professional in professionals:
+        professional.is_active = professional.id == keep_id
+    user.plan = 'free'
+    user.subscription_status = 'free'
+    user.current_period_end_at = None
+    cancel_pending_whatsapp_messages_for_admin(user.id)
 
 def is_basic(user: User) -> bool:
     return _plan(user) == 'basic'
@@ -1214,7 +1303,56 @@ def _validate_cpf_checksum(cpf: str) -> bool:
 def planos():
     if current_user.role != 'admin':
         abort(403)
-    return render_template('planos.html')
+    return render_template(
+        'planos.html',
+        professionals=Professional.query.filter_by(admin_id=current_user.id).order_by(Professional.id.asc()).all(),
+        monthly_booking_count=_monthly_booking_count(current_user.id) if is_free(current_user) else 0,
+        monthly_booking_limit=FREE_MONTHLY_BOOKING_LIMIT,
+        active_professional_count=Professional.query.filter_by(
+            admin_id=current_user.id,
+            is_active=True,
+        ).count(),
+    )
+
+@main.route('/planos/free', methods=['POST'])
+@login_required
+def planos_free():
+    if current_user.role != 'admin':
+        abort(403)
+    preferred_professional_id = request.form.get('professional_id', type=int)
+    active_professionals = Professional.query.filter_by(
+        admin_id=current_user.id,
+        is_active=True,
+    ).order_by(Professional.id.asc()).all()
+    if len(active_professionals) > 1 and not preferred_professional_id:
+        flash('Escolha qual profissional continuará ativo no plano Free.', 'warning')
+        return redirect(url_for('main.planos'))
+    if preferred_professional_id and not any(
+        professional.id == preferred_professional_id
+        for professional in active_professionals
+    ):
+        flash('Selecione um profissional ativo da sua conta.', 'danger')
+        return redirect(url_for('main.planos'))
+
+    if (
+        current_user.subscription_provider == 'mercadopago'
+        and current_user.subscription_id
+        and current_user.subscription_status in ('active', 'pending')
+    ):
+        try:
+            _mp_cancel_preapproval(current_user.subscription_id)
+        except Exception:
+            current_app.logger.exception('Falha ao cancelar assinatura ao mudar para Free.')
+            flash('Não foi possível cancelar a cobrança no Mercado Pago. Tente novamente.', 'danger')
+            return redirect(url_for('main.billing'))
+        current_user.subscription_provider = None
+        current_user.subscription_id = None
+        current_user.canceled_at = datetime.now()
+
+    _activate_free_plan(current_user, preferred_professional_id)
+    db.session.commit()
+    flash('Plano Free ativado. Seus dados foram preservados.', 'success')
+    return redirect(url_for('main.dashboard'))
 
 @main.route('/planos/trial', methods=['POST'])
 @login_required
@@ -1222,7 +1360,7 @@ def planos_trial():
     if current_user.role != 'admin':
         abort(403)
     plan_code = (request.form.get('plan') or '').lower()
-    if plan_code not in ('basic','pro','advanced','avancado'):
+    if plan_code != 'pro':
         flash('Plano inválido.', 'danger')
         return redirect(url_for('main.planos'))
     # Trial eligibility: one per CPF (inclusive self) e não repetir para o mesmo usuário
@@ -1392,12 +1530,13 @@ def billing_cancel():
                 flash('Não foi possível cancelar no Mercado Pago agora. Tente novamente em instantes.', 'warning')
                 return redirect(url_for('main.billing'))
         # Atualiza estado local
-        current_user.subscription_status = 'canceled'
         current_user.canceled_at = datetime.now()
         current_user.current_period_end_at = None
-        current_user.plan = 'free'
+        _activate_free_plan(current_user)
+        current_user.subscription_provider = None
+        current_user.subscription_id = None
         db.session.commit()
-        flash('Assinatura cancelada com sucesso.', 'success')
+        flash('Assinatura cancelada. Sua conta continua ativa no plano Free.', 'success')
     except Exception as e:
         current_app.logger.exception('Falha ao cancelar assinatura localmente: %s', e)
         flash('Falha ao cancelar assinatura.', 'danger')
@@ -1423,7 +1562,7 @@ def dashboard():
         data = datetime.today().date()
     professional_id = request.args.get('professional_id', type=int)
     status = request.args.get('status', default='ativos')
-    profissionais = Professional.query.filter_by(admin_id=current_user.id).all()
+    profissionais = Professional.query.filter_by(admin_id=current_user.id, is_active=True).all()
     servicos = Service.query.filter_by(admin_id=current_user.id).all()
     locations = Location.query.filter_by(admin_id=current_user.id).all()
     # Busca agendamentos do banco de dados
@@ -1456,9 +1595,12 @@ def dashboard():
                 ag.last_paid_for_service = float(last_same.valor_real)
 
     # Adiciona timedelta ao contexto para o template
+    monthly_booking_count = _monthly_booking_count(current_user.id) if is_free(current_user) else None
     return render_template('dashboard_agenda.html', data=data, professional_id=professional_id,
                            status=status, profissionais=profissionais, servicos=servicos,
-                           locations=locations, agendamentos=agendamentos, timedelta=timedelta)
+                           locations=locations, agendamentos=agendamentos, timedelta=timedelta,
+                           monthly_booking_count=monthly_booking_count,
+                           monthly_booking_limit=FREE_MONTHLY_BOOKING_LIMIT)
 
 @main.route('/dashboard/clientes', methods=['GET'])
 @login_required
@@ -1605,6 +1747,8 @@ def dashboard_concluir_agendamento(agendamento_id):
 def dashboard_relatorios():
     if current_user.role != 'admin':
         abort(403)
+    if is_free(current_user):
+        abort(403)
 
     period = request.args.get('period', 'hoje')
     offset = request.args.get('offset', type=int, default=0)
@@ -1682,7 +1826,11 @@ def dashboard_available_times():
     location_id = request.args.get('location_id', type=int)
     if not (professional_id and service_id and date_str):
         return jsonify({'ok': False, 'error': 'missing_parameters'}), 400
-    professional = Professional.query.filter_by(id=professional_id, admin_id=current_user.id).first()
+    professional = Professional.query.filter_by(
+        id=professional_id,
+        admin_id=current_user.id,
+        is_active=True,
+    ).first()
     service = Service.query.filter_by(id=service_id, admin_id=current_user.id).first()
     if not professional or not service:
         return jsonify({'ok': False, 'error': 'not_found'}), 404
@@ -1804,7 +1952,45 @@ def professionals_list():
     if current_user.role != 'admin':
         abort(403)
     pros = Professional.query.filter_by(admin_id=current_user.id).all()
-    return render_template('professionals_list.html', professionals=pros, back_url=url_for('main.dashboard'))
+    limit = _professional_limit(current_user)
+    return render_template(
+        'professionals_list.html',
+        professionals=pros,
+        back_url=url_for('main.dashboard'),
+        can_add_professional=limit is None or len(pros) < limit,
+        plan_is_free=is_free(current_user),
+    )
+
+@main.route('/professionals/<int:professional_id>/activate', methods=['POST'])
+@login_required
+def activate_professional(professional_id):
+    if current_user.role != 'admin':
+        abort(403)
+    redir = _require_account_active_for_modifications()
+    if redir:
+        return redir
+    professional = Professional.query.filter_by(
+        id=professional_id,
+        admin_id=current_user.id,
+    ).first_or_404()
+    if not professional.is_active:
+        limit = _professional_limit(current_user)
+        active_count = Professional.query.filter_by(
+            admin_id=current_user.id,
+            is_active=True,
+        ).count()
+        if is_free(current_user):
+            Professional.query.filter_by(admin_id=current_user.id).update(
+                {Professional.is_active: False},
+                synchronize_session=False,
+            )
+        elif limit is not None and active_count >= limit:
+            flash(f'Limite de profissionais do seu plano atingido ({limit}).', 'warning')
+            return redirect(url_for('main.professionals_list'))
+        professional.is_active = True
+        db.session.commit()
+        flash('Profissional ativado na agenda.', 'success')
+    return redirect(url_for('main.professionals_list'))
 
 @main.route('/services', endpoint='services_list', methods=['GET'])
 @login_required
@@ -2096,19 +2282,14 @@ def add_professional():
         if not name:
             flash('Nome do profissional é obrigatório.', 'danger')
             return redirect(url_for('main.add_professional'))
-        # Limites por plano: PRO=2, ADVANCED=5
-        limit = None
-        if is_pro(current_user):
-            limit = 2
-        elif is_advanced(current_user):
-            limit = 5
+        limit = _professional_limit(current_user)
         if limit is not None:
             count = Professional.query.filter_by(admin_id=current_user.id).count()
             if count >= limit:
                 flash(f'Limite de profissionais do seu plano atingido ({limit}). Atualize seu plano para adicionar mais.', 'warning')
                 return redirect(url_for('main.professionals_list'))
         # Cria profissional
-        prof = Professional(name=name, admin_id=current_user.id)
+        prof = Professional(name=name, admin_id=current_user.id, is_active=True)
         db.session.add(prof)
         db.session.flush()  # garante prof.id para criar horários
 
@@ -2266,11 +2447,11 @@ def _apply_preapproval_to_user(user: User, preapproval_data: dict) -> None:
             user.plan = 'basic'
         # else: keep current plan (e.g., trial) if reason not parseable
     elif status in ('paused', 'cancelled', 'canceled'):
-        user.subscription_status = 'canceled'
-        # Optional: keep current plan until cancel flow sets to free; avoid surprising downgrades here
+        user.canceled_at = datetime.now()
+        _activate_free_plan(user)
     elif status in ('expired',):
-        user.subscription_status = 'expired'
-        # Do not change plan automatically here
+        user.canceled_at = datetime.now()
+        _activate_free_plan(user)
     else:
         # Unknown/transient status (e.g., pending): do not alter current subscription_status
         pass
@@ -2572,10 +2753,14 @@ def cliente_profissional_route(salao_slug):
     service_id = request.args.get('service_id', type=int)
     location_id = request.args.get('location_id', type=int)
     pros = Professional.query.join(service_professional, Professional.id == service_professional.c.professional_id)
-    pros = pros.filter(service_professional.c.service_id == service_id, Professional.admin_id == admin.id).all()
+    pros = pros.filter(
+        service_professional.c.service_id == service_id,
+        Professional.admin_id == admin.id,
+        Professional.is_active.is_(True),
+    ).all()
     # fallback: se nenhum associado, lista todos do admin
     if not pros:
-        pros = Professional.query.filter_by(admin_id=admin.id).all()
+        pros = Professional.query.filter_by(admin_id=admin.id, is_active=True).all()
     if request.method == 'POST':
         pid = request.form.get('professional_id', type=int)
         if pid:
@@ -2649,7 +2834,7 @@ def cliente_data(salao_slug):
     location_id = request.args.get('location_id', type=int)
     period = request.args.get('period')
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first_or_404()
-    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first_or_404()
+    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first_or_404()
     start_h, end_h = _period_range(period)
     today = datetime.today().date()
     days = []
@@ -2717,7 +2902,7 @@ def cliente_horario(salao_slug):
     period = request.args.get('period')
     date_str = request.args.get('date')
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first_or_404()
-    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first_or_404()
+    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first_or_404()
     try:
         d = datetime.strptime(date_str, '%Y-%m-%d').date()
     except Exception:
@@ -2753,7 +2938,7 @@ def confirmar_agendamento(salao_slug):
     date_str = request.args.get('date')
     horario = request.args.get('horario')
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first_or_404()
-    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first_or_404()
+    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first_or_404()
     try:
         appt_dt = datetime.strptime(f"{date_str} {horario}", '%Y-%m-%d %H:%M')
     except Exception:
@@ -2767,6 +2952,8 @@ def confirmar_agendamento(salao_slug):
         if not _is_slot_available(professional, appt_dt, service.duration, admin, location_id):
             flash('O horário selecionado não está mais disponível.', 'warning')
             return redirect(url_for('main.cliente_horario', salao_slug=salao_slug, service_id=service_id, professional_id=professional_id, location_id=location_id, date=date_str))
+        if not _reserve_free_booking_slot(admin):
+            return render_template('booking_limit_reached.html')
         appt = Appointment(customer_id=cust.id, professional_id=professional.id, service_id=service.id, location_id=location_id, appointment_time=appt_dt, ativo=True)
         db.session.add(appt)
         db.session.commit()
@@ -2873,10 +3060,14 @@ def api_get_professionals(salao_slug):
         return jsonify({'error': 'Not found'}), 404
     service_id = request.args.get('service_id', type=int)
     pros = Professional.query.join(service_professional, Professional.id == service_professional.c.professional_id)
-    pros = pros.filter(service_professional.c.service_id == service_id, Professional.admin_id == admin.id).all()
+    pros = pros.filter(
+        service_professional.c.service_id == service_id,
+        Professional.admin_id == admin.id,
+        Professional.is_active.is_(True),
+    ).all()
     # fallback: se nenhum associado, lista todos do admin
     if not pros:
-        pros = Professional.query.filter_by(admin_id=admin.id).all()
+        pros = Professional.query.filter_by(admin_id=admin.id, is_active=True).all()
     return jsonify({
         'professionals': [{'id': p.id, 'name': p.name} for p in pros]
     })
@@ -2893,7 +3084,7 @@ def api_get_dates(salao_slug):
     period = request.args.get('period')
 
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first()
-    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first()
+    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first()
     if not service or not prof:
         return jsonify({'dates': []})
 
@@ -2933,7 +3124,7 @@ def api_get_times(salao_slug):
     date_str = request.args.get('date')
 
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first()
-    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first()
+    prof = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first()
     if not service or not prof:
         return jsonify({'times': []})
 
@@ -2977,7 +3168,7 @@ def api_confirm_appointment(salao_slug):
     horario = data.get('horario')
     
     service = Service.query.filter_by(id=service_id, admin_id=admin.id).first()
-    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id).first()
+    professional = Professional.query.filter_by(id=professional_id, admin_id=admin.id, is_active=True).first()
     if not service or not professional:
         return jsonify({'error': 'Invalid data'}), 400
     
@@ -2993,6 +3184,9 @@ def api_confirm_appointment(salao_slug):
     
     if not _is_slot_available(professional, appt_dt, service.duration, admin, location_id):
         return jsonify({'error': 'Slot not available'}), 409
+
+    if not _reserve_free_booking_slot(admin):
+        return jsonify({'error': 'O salão atingiu o limite mensal de 30 agendamentos do plano Free.'}), 429
     
     appt = Appointment(
         customer_id=cust.id,
@@ -3141,9 +3335,9 @@ def login_as(user_id):
 
 #Funçao para profesionals
 def get_professionals(admin):
-    pros = Professional.query.filter_by(admin_id=admin.id).all()
+    pros = Professional.query.filter_by(admin_id=admin.id, is_active=True).all()
 
-    if not pros and admin.plan == 'basic':
+    if not pros and is_basic(admin):
         pros = [ensure_default_professional(admin)]
 
     return pros

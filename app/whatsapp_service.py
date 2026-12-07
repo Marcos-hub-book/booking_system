@@ -117,6 +117,9 @@ def _dedupe_key(appointment_id, message_type):
 def _queue_message(appointment, message_type, scheduled_for):
     if not appointment or not appointment.customer:
         return None
+    admin = appointment.professional.admin if appointment.professional else None
+    if not admin or (admin.plan or 'free').lower() == 'free':
+        return None
     phone = _normalize_whatsapp_number(appointment.customer.phone)
     if not phone:
         return None
@@ -196,6 +199,22 @@ def cancel_pending_whatsapp_reminders(appointment_id):
     return len(rows)
 
 
+def cancel_pending_whatsapp_messages_for_admin(admin_id):
+    now = _utc_now()
+    rows = WhatsAppReminderQueue.query.filter(
+        WhatsAppReminderQueue.admin_id == admin_id,
+        WhatsAppReminderQueue.status.in_(['queued', 'processing', 'failed'])
+    ).all()
+    for row in rows:
+        row.status = 'cancelled'
+        row.cancelled_at = now
+        row.locked_at = None
+        row.lock_token = None
+        row.updated_at = now
+        row.error_message = 'Envio automático desativado no plano Free.'
+    return len(rows)
+
+
 def _send_via_evolution(number, text):
     base_url = (os.getenv('EVOLUTION_URL') or '').rstrip('/')
     api_key = os.getenv('EVOLUTION_API_KEY') or ''
@@ -256,6 +275,15 @@ def process_whatsapp_queue(limit=20):
     for row in rows:
         if row.status == 'cancelled':
             continue
+        if not row.admin or (row.admin.plan or 'free').lower() == 'free':
+            row.status = 'cancelled'
+            row.cancelled_at = now
+            row.locked_at = None
+            row.lock_token = None
+            row.updated_at = now
+            row.error_message = 'Envio automático desativado no plano Free.'
+            db.session.commit()
+            continue
         if row.lock_token and row.locked_at and row.locked_at > now - timedelta(minutes=5):
             continue
 
@@ -306,6 +334,9 @@ def process_whatsapp_queue(limit=20):
 
 def schedule_cancelation_message(appointment):
     if not appointment or not appointment.customer:
+        return None
+    admin = appointment.professional.admin if appointment.professional else None
+    if not admin or (admin.plan or 'free').lower() == 'free':
         return None
     phone = _normalize_whatsapp_number(appointment.customer.phone)
     if not phone:

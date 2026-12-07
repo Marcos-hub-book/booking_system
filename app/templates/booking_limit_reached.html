@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="width:100%;max-width:480px;margin:48px auto;padding:20px;text-align:center;background:#fff;border:1px solid #e3e7eb;border-radius:14px;">
+  <h2 style="margin-bottom:12px;">Limite mensal atingido</h2>
+  <p style="color:#6b7280;margin-bottom:20px;">Este salão atingiu o limite de 30 agendamentos do plano Free neste mês. Entre em contato com o salão para verificar outras opções.</p>
+  <a href="{{ url_for('main.salao_home', salao_slug=salao_slug) }}" style="display:inline-block;background:#232323;color:#fff;text-decoration:none;border-radius:10px;padding:10px 16px;">Voltar ao salão</a>
+</div>
+{% endblock %}

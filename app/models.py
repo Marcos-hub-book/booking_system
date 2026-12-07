@@ -75,6 +75,7 @@ class Professional(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(150), nullable=False)
     admin_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # cada profissional pertence a um admin
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     admin = db.relationship('User', backref='professionals')
 
 class Service(db.Model):
@@ -180,6 +181,7 @@ class Appointment(db.Model):
     service_id = db.Column(db.Integer, db.ForeignKey('service.id'), nullable=True)
     location_id = db.Column(db.Integer, db.ForeignKey('location.id'), nullable=True)
     appointment_time = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=True, default=datetime.utcnow, index=True)
     ativo = db.Column(db.Boolean, default=True)
     descricao = db.Column(db.String(255))
     duracao = db.Column(db.Integer)

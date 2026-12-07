@@ -35,10 +35,14 @@
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
     </a>
     <div class="pl-title">Profissionais</div>
+    {% if can_add_professional %}
     <a href="{{ url_for('main.add_professional') }}" class="pl-add-btn">
       <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       Novo profissional
     </a>
+    {% else %}
+    <a href="{{ url_for('main.planos') }}" class="pl-add-btn">Ver planos</a>
+    {% endif %}
   </div>
 
   {% if professionals %}
@@ -48,8 +52,16 @@
       <div class="pl-avatar">{{ p.name[0]|upper }}</div>
       <div class="pl-info">
         <div class="pl-name">{{ p.name }}</div>
+        <div style="font-size:0.78rem;color:{{ '#047857' if p.is_active else '#6b7280' }};">
+          {{ 'Ativo na agenda' if p.is_active else 'Inativo no plano atual' }}
+        </div>
       </div>
       <div class="pl-actions">
+        {% if not p.is_active %}
+        <form method="post" action="{{ url_for('main.activate_professional', professional_id=p.id) }}">
+          <button type="submit" class="pl-action-btn" title="Ativar profissional" aria-label="Ativar profissional">Ativar</button>
+        </form>
+        {% endif %}
         <a href="{{ url_for('main.edit_professional', professional_id=p.id) }}" class="pl-action-btn" title="Editar">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         </a>
@@ -73,6 +85,9 @@
       Adicionar primeiro profissional
     </a>
   </div>
+  {% endif %}
+  {% if plan_is_free and not can_add_professional and professionals|length > 1 %}
+  <p style="margin-top:12px;color:#6b7280;font-size:0.85rem;">No plano Free, somente 1 profissional pode ficar ativo. Seus demais profissionais e históricos foram preservados.</p>
   {% endif %}
 
 </div>

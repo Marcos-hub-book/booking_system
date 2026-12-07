@@ -28,7 +28,7 @@
       <div class="hero-copy">
         <span class="eyebrow">Agenda inteligente para quem quer vender mais</span>
         <h1>Transforme seus agendamentos em receita previsível.</h1>
-        <p>PorAqui conecta o seu WhatsApp ao agendamento, envia confirmações automáticas e coloca sua agenda no controle do negócio.</p>
+        <p>PorAqui conecta seu salão ao agendamento online e ajuda a manter a agenda organizada. No PRO, você também automatiza lembretes pelo WhatsApp.</p>
         <div class="hero-actions">
           <a href="{{ url_for('main.register') }}" class="btn btn-primario">Comece grátis</a>
           <a href="{{ url_for('main.login') }}" class="btn btn-secundario">Entrar no painel</a>
@@ -86,8 +86,8 @@
         <p>Compartilhe o link no WhatsApp e o cliente agenda em poucos segundos.</p>
       </div>
       <div class="card">
-        <h3>Confirmações automáticas</h3>
-        <p>O cliente recebe lembretes e confirmações sem que você precise intervir.</p>
+        <h3>Lembretes automáticos no PRO</h3>
+        <p>No plano PRO, o cliente recebe mensagens automáticas antes do atendimento.</p>
       </div>
       <div class="card">
         <h3>Controle total do negócio</h3>
@@ -120,8 +120,8 @@
         <button class="step" data-step="2">
           <strong>3</strong>
           <div>
-            <h3>Lembretes automáticos</h3>
-            <p>O cliente recebe mensagens de confirmação e lembrete antes do horário.</p>
+            <h3>Lembretes automáticos no PRO</h3>
+            <p>No plano PRO, o cliente recebe mensagens automáticas antes do horário.</p>
           </div>
         </button>
         <button class="step" data-step="3">
@@ -156,7 +156,7 @@
           </div>
         </div>
         <div class="preview-slide" data-step="2">
-          <div class="preview-title">Lembrete enviado automaticamente</div>
+          <div class="preview-title">Lembrete automático no PRO</div>
           <div class="preview-visual whatsapp-card">
             <div class="whatsapp-header">WhatsApp</div>
             <div class="message incoming">Seu horário foi confirmado para amanhã às 9h.</div>
@@ -202,18 +202,32 @@
   <section id="planos" class="planos">
     <div class="section-head">
       <span>Planos</span>
-      <h2>Um plano completo para o seu negócio.</h2>
+      <h2>Comece grátis e evolua quando precisar.</h2>
     </div>
     <div class="planos-container">
+      <div class="plano">
+        <h3>Free</h3>
+        <p class="preco">Grátis<span> para sempre</span></p>
+        <ul>
+          <li>1 profissional</li>
+          <li>Até 30 agendamentos por mês</li>
+          <li>Agenda e serviços online</li>
+          <li>Sem painel financeiro ou lembretes automáticos pelo WhatsApp</li>
+        </ul>
+        <a href="{{ url_for('main.register') }}" class="btn btn-primario">Comece grátis</a>
+      </div>
       <div class="plano destaque">
-        <h3>Pro</h3>
+        <h3>PRO</h3>
         <p class="preco">R$19,90<span>/mês</span></p>
         <ul>
           <li>Até 2 profissionais</li>
+          <li>Agendamentos sem limite mensal</li>
+          <li>Painel financeiro e relatórios</li>
+          <li>Lembretes e mensagens automáticas pelo WhatsApp</li>
           <li>Serviços por profissional</li>
           <li>Gestão multi-local</li>
         </ul>
-        <a href="{{ url_for('main.register') }}" class="btn btn-primario">Comece grátis</a>
+        <a href="{{ url_for('main.register') }}" class="btn btn-primario">Conheça o PRO</a>
       </div>
     </div>
   </section>

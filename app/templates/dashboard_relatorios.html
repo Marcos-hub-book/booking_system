@@ -422,7 +422,9 @@
   <div style="flex:1;overflow-y:auto;padding:12px 0;">
     <div style="padding:12px 20px 4px;font-size:0.7rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#9ca3af;">Geral</div>
     <a href="{{ url_for('main.dashboard') }}" style="display:flex;align-items:center;gap:12px;padding:11px 20px;color:#374151;font-size:0.925rem;font-weight:500;text-decoration:none;">Dashboard</a>
+    {% if (current_user.plan or 'free')|lower != 'free' %}
     <a href="{{ url_for('main.dashboard_relatorios') }}" style="display:flex;align-items:center;gap:12px;padding:11px 20px;color:#232323;font-size:0.925rem;font-weight:600;text-decoration:none;background:#f5f4f1;border-radius:8px;margin:0 8px;">Relatórios</a>
+    {% endif %}
     <a href="{{ url_for('main.services_list') }}" style="display:flex;align-items:center;gap:12px;padding:11px 20px;color:#374151;font-size:0.925rem;font-weight:500;text-decoration:none;">Serviços</a>
     {% if (current_user.plan or 'free')|lower != 'basic' %}
     <a href="{{ url_for('main.professionals_list') }}" style="display:flex;align-items:center;gap:12px;padding:11px 20px;color:#374151;font-size:0.925rem;font-weight:500;text-decoration:none;">Profissionais</a>

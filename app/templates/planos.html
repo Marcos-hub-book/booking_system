@@ -1,61 +1,75 @@
 {% extends "base.html" %}
 {% block content %}
-<div style="display: flex; align-items: center; margin-bottom: 32px;">
-    <a href="{{ url_for('main.billing') }}" 
-        style="
-            position: fixed;
-            top: 20px;
-            left: 20px;
-            font-size: 2rem;
-            color: #232323;
-            text-decoration: none;
-            background: none;
-            border: none;
-            transition: transform 0.2s ease, opacity 0.2s ease;
-            z-index: 1000;
-        "
-        onmouseover="this.style.background='#f2f2f2'; this.style.transform='translateX(-2px)';"
-        onmouseout="this.style.background='transparent'; this.style.transform='none';">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" stroke="#232323" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-            <path d="M15 18l-6-6 6-6"/>
-        </svg>
-        <span style="position: absolute; left: -9999px;">Voltar</span>
-    </a>
-</div>
-<div style="width:100%;max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px;">
-  <h2 style="text-align:center;font-weight:700;margin-bottom:6px;">Conheça o plano PRO</h2>
-  <p style="text-align:center;color:#6b7280;margin-bottom:8px;">Teste grátis por 30 dias (sem cartão). Depois, assine e siga usando sem interrupções.</p>
+<div style="width:100%;max-width:900px;margin:0 auto;padding:16px;">
+  <div style="margin-bottom:20px;">
+    <a href="{{ url_for('main.billing') }}" style="color:#232323;text-decoration:none;">← Voltar</a>
+  </div>
+  <h2 style="text-align:center;font-weight:700;margin-bottom:6px;">Escolha seu plano</h2>
+  <p style="text-align:center;color:#6b7280;margin-bottom:20px;">Comece grátis e faça upgrade quando precisar de mais recursos.</p>
 
-  <div style="display:flex;flex-direction:column;gap:12px;">
-    <div style="background:#fff;border:1px solid #e3e7eb;border-radius:14px;padding:14px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <div>
-          <div style="font-weight:700;font-size:1.1rem;">Pro</div>
-          <div style="color:#6b7280;font-size:0.95rem;">Ideal para clínicas e salões</div>
-        </div>
-        <div style="font-weight:800;font-size:1.2rem;">R$ 19,90/mês</div>
-      </div>
-      <ul style="margin:10px 0 12px 18px;color:#374151;">
-        <li>Até 2 profissionais</li>
-        <li>Serviços por profissional</li>
-        <li>Acompanhar agenda por profissional</li>
-        <li>Preços e Agenda 24/7</li>
-        <li>Link exclusivo para compartilhar</li>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+    <section style="background:#fff;border:1px solid #e3e7eb;border-radius:14px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+      <div style="font-weight:700;font-size:1.2rem;">Free</div>
+      <div style="font-weight:800;font-size:1.4rem;margin-top:8px;">Grátis <span style="font-size:0.9rem;font-weight:500;">para sempre</span></div>
+      <ul style="margin:14px 0 16px 18px;color:#374151;line-height:1.8;">
+        <li>1 profissional</li>
+        <li>Até 30 agendamentos por mês</li>
+        <li>Agenda e serviços online</li>
+        <li>Sem painel financeiro</li>
+        <li>Sem mensagens automáticas pelo WhatsApp</li>
       </ul>
-      {% if not current_user.trial_consumed %}
+      {% if current_user.plan == 'free' and current_user.subscription_status == 'free' %}
+      <div style="text-align:center;color:#047857;font-weight:700;">Seu plano atual</div>
+      {% else %}
+      <form method="post" action="{{ url_for('main.planos_free') }}"
+        {% if current_user.plan == 'pro' and current_user.subscription_status in ['active','pending'] %}
+        onsubmit="return confirm('Mudar para Free cancela sua assinatura PRO e desativa os profissionais excedentes. Seus dados serão preservados. Continuar?');"
+        {% endif %}>
+        {% if active_professional_count > 1 %}
+        <label for="free-professional" style="display:block;margin-bottom:6px;color:#374151;">Profissional que continuará ativo</label>
+        <select id="free-professional" name="professional_id" required style="width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;">
+          <option value="" disabled selected>Selecione um profissional</option>
+          {% for professional in professionals %}
+            {% if professional.is_active %}
+            <option value="{{ professional.id }}">{{ professional.name }}</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+        {% endif %}
+        <button type="submit" style="width:100%;background:#fff;color:#232323;border:1px solid #232323;border-radius:10px;padding:11px 0;font-weight:700;">
+          Ativar plano Free
+        </button>
+      </form>
+      {% endif %}
+      {% if current_user.plan == 'free' %}
+      <div style="text-align:center;color:#6b7280;margin-top:10px;">Uso este mês: {{ monthly_booking_count }}/{{ monthly_booking_limit }} agendamentos</div>
+      {% endif %}
+    </section>
+
+    <section style="background:#fff;border:2px solid #232323;border-radius:14px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+      <div style="font-weight:700;font-size:1.2rem;">PRO</div>
+      <div style="font-weight:800;font-size:1.4rem;margin-top:8px;">R$ 19,90<span style="font-size:0.9rem;font-weight:500;">/mês</span></div>
+      <ul style="margin:14px 0 16px 18px;color:#374151;line-height:1.8;">
+        <li>Até 2 profissionais</li>
+        <li>Agendamentos sem limite mensal</li>
+        <li>Painel financeiro e relatórios</li>
+        <li>Lembretes e mensagens automáticas pelo WhatsApp</li>
+        <li>Serviços e agenda online</li>
+      </ul>
+      {% if current_user.plan == 'pro' and current_user.subscription_status == 'active' %}
+      <div style="text-align:center;color:#047857;font-weight:700;">Seu plano atual</div>
+      {% elif not current_user.trial_consumed %}
       <form method="post" action="{{ url_for('main.planos_trial') }}">
         <input type="hidden" name="plan" value="pro">
-        <button type="submit" style="width:100%;background:#232323;color:#fff;border:none;border-radius:10px;padding:10px 0;">Teste grátis por 30 dias</button>
+        <button type="submit" style="width:100%;background:#232323;color:#fff;border:none;border-radius:10px;padding:11px 0;font-weight:700;">Teste grátis por 30 dias</button>
       </form>
       {% else %}
       <form method="post" action="{{ url_for('main.subscriptions_create') }}">
         <input type="hidden" name="plan" value="pro">
-        <button type="submit" style="width:100%;background:#232323;color:#fff;border:none;border-radius:10px;padding:10px 0;">Contratar plano</button>
+        <button type="submit" style="width:100%;background:#232323;color:#fff;border:none;border-radius:10px;padding:11px 0;font-weight:700;">Contratar PRO</button>
       </form>
       {% endif %}
-    </div>
-
-    <p style="color:#6b7280;text-align:center;margin-top:6px;">Já testou? Assine agora e continue usando.</p>
+    </section>
   </div>
 </div>
 {% endblock %}

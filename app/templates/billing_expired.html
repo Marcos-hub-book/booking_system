@@ -2,7 +2,10 @@
 {% block content %}
 <div style="width:100%;max-width:520px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px;">
   <h2 style="text-align:center;font-weight:700;">Plano expirado</h2>
-  <p style="text-align:center;color:#6b7280;">Seu período de teste terminou. Assine para continuar usando todas as funcionalidades.</p>
+  <p style="text-align:center;color:#6b7280;">Seu plano atual expirou. Continue no Free ou conheça os recursos do PRO.</p>
+  <form method="post" action="{{ url_for('main.planos_free') }}">
+    <button type="submit" style="width:100%;background:#fff;color:#232323;border:1px solid #e3e7eb;border-radius:10px;padding:12px 0;">Continuar no plano Free</button>
+  </form>
   <form method="post" action="{{ url_for('main.subscriptions_create') }}" style="display:flex;flex-direction:column;gap:10px;">
     <input type="hidden" name="plan" value="pro">
     <button type="submit" style="background:#232323;color:#fff;border:none;border-radius:10px;padding:12px 0;">Assinar PRO — R$ 19,90/mês</button>
